@@ -13,7 +13,8 @@
 ### Changed
 
 - Building from source now requires Go 1.27. `golang.org/x/crypto` is
-  updated to 0.62.0.
+  updated to 0.62.0, and the toolchain (1.27.5) and `go-jose` (4.1.6) to
+  releases that fix known vulnerabilities.
 - The Ansible role checks every line of `oidc_ssh_ca_public_key` instead
   of only the first.
 
