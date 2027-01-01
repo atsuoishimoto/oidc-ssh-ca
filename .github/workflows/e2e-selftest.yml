@@ -109,6 +109,9 @@ jobs:
       - name: Set up a target sshd that trusts only the CA
         run: |
           sudo useradd -m -s /bin/bash "${DEPLOY_USER}"
+          # useradd locks the password, and sshd refuses locked accounts
+          # when UsePAM is off. "*" means no password, but not locked.
+          sudo usermod -p '*' "${DEPLOY_USER}"
 
           # CA public key as the trusted user CA.
           ./oidc-ssh-ca print-ca-pub --ca-key-file ca_key \
@@ -297,22 +300,24 @@ jobs:
           echo "${PRINCIPAL}" \
             | sudo tee "/etc/ssh/auth_principals/${DEPLOY_USER}" >/dev/null
 
-          # Both CAs are trusted at once, as during a migration. The
-          # hybrid key comes first so that the stock sshd has to get past
-          # it to reach the ed25519 one.
-          for ca in mldsa44-ed25519 ed25519; do
-            ./oidc-ssh-ca print-ca-pub --ca-key-file "ca_$ca"
-          done | sudo tee /etc/ssh/oidc-ssh-ca-selftest.pub >/dev/null
-          ./oidc-ssh-ca print-ca-pub --ca-key-file ca_ed25519 \
-            | sudo tee /etc/ssh/oidc-ssh-ca-selftest-ed25519.pub >/dev/null
+          # A current sshd trusting both CAs, and stock ones trusting the
+          # old CA alone or both in either order: an sshd that cannot
+          # parse the hybrid key stops reading the file at that line.
+          for ca in ed25519 mldsa44-ed25519; do
+            ./oidc-ssh-ca print-ca-pub --ca-key-file "ca_$ca" > "trust_$ca.pub"
+          done
+          cat trust_ed25519.pub trust_mldsa44-ed25519.pub > trust_old-first.pub
+          cat trust_mldsa44-ed25519.pub trust_ed25519.pub > trust_new-first.pub
+          sudo mkdir -p /etc/ssh/selftest-ca
+          sudo cp trust_*.pub /etc/ssh/selftest-ca/
 
-          start() { # name, sshd binary, port, trusted CA file
+          start() { # name, sshd binary, port, trusted CA set
             cat > "sshd_$1.conf" <<EOF
           Port $3
           ListenAddress 127.0.0.1
           HostKey ${PWD}/host_key
           PidFile ${PWD}/sshd_$1.pid
-          TrustedUserCAKeys $4
+          TrustedUserCAKeys /etc/ssh/selftest-ca/trust_$4.pub
           AuthorizedPrincipalsFile /etc/ssh/auth_principals/%u
           AuthenticationMethods publickey
           PerSourcePenalties no
@@ -320,10 +325,10 @@ jobs:
           EOF
             sudo "$2" -f "${PWD}/sshd_$1.conf" -E "${PWD}/sshd_$1.log"
           }
-          both=/etc/ssh/oidc-ssh-ca-selftest.pub
-          start new "$NEW/sbin/sshd" 2222 "$both"
-          start stock /usr/sbin/sshd 2223 "$both"
-          start stock-old-ca /usr/sbin/sshd 2224 /etc/ssh/oidc-ssh-ca-selftest-ed25519.pub
+          start new "$NEW/sbin/sshd" 2222 new-first
+          start stock /usr/sbin/sshd 2223 ed25519
+          start stock-old-first /usr/sbin/sshd 2224 old-first
+          start stock-new-first /usr/sbin/sshd 2225 new-first
 
       - name: Log in
         run: |
@@ -331,7 +336,8 @@ jobs:
           login() { # required|probe, client, server, CA type, client key type
             local bin port result
             case "$2" in new) bin="$NEW/bin/ssh" ;; stock) bin=/usr/bin/ssh ;; esac
-            case "$3" in new) port=2222 ;; stock) port=2223 ;; stock-old-ca) port=2224 ;; esac
+            case "$3" in new) port=2222 ;; stock) port=2223 ;;
+              stock-old-first) port=2224 ;; stock-new-first) port=2225 ;; esac
             echo "::group::$*"
             if timeout 30 "$bin" -v -F /dev/null -i "client_$5" \
                 -o CertificateFile="cert_$4_$5.pub" \
@@ -356,22 +362,27 @@ jobs:
               login required new new "$ca" "$client"
             done
           done
-          login probe stock stock-old-ca ed25519 ed25519
-          login probe stock stock ed25519 ed25519
+          login required stock new ed25519 ed25519
+          login required stock stock ed25519 ed25519
+          login probe stock stock-old-first ed25519 ed25519
+          login probe stock stock-new-first ed25519 ed25519
           login probe stock new mldsa44-ed25519 ed25519
-          login probe new stock mldsa44-ed25519 ed25519
-          login probe new stock ed25519 mldsa44-ed25519
+          login probe new stock-old-first mldsa44-ed25519 ed25519
+          login probe new stock-old-first ed25519 mldsa44-ed25519
           exit "$failed"
 
       - name: Show sshd logs
         if: always()
         run: |
-          sudo tail -n +1 sshd_new.log sshd_stock.log sshd_stock-old-ca.log || true
-          sudo journalctl -k --no-pager | grep -i apparmor | grep -i ssh || true
+          for f in sshd_*.log; do
+            echo "::group::$f"
+            sudo cat "$f"
+            echo "::endgroup::"
+          done
 
       - name: Stop sshd
         if: always()
         run: |
-          for s in new stock stock-old-ca; do
+          for s in new stock stock-old-first stock-new-first; do
             [ -f "sshd_$s.pid" ] && sudo kill "$(cat "sshd_$s.pid")" || true
           done
