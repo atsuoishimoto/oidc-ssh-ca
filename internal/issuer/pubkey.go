@@ -9,8 +9,9 @@ import (
 )
 
 // MaxPublicKeyBytes bounds the public_key request field. An ed25519
-// public key line is ~100 bytes; this leaves room for comments without
-// accepting arbitrarily large input.
+// public key line is ~100 bytes and an ssh-mldsa44-ed25519 line is ~1.9
+// KB; this leaves room for comments without accepting arbitrarily large
+// input.
 const MaxPublicKeyBytes = 4096
 
 // ValidatePublicKey parses and validates a client public key in

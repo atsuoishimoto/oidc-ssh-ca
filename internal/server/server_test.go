@@ -351,3 +351,36 @@ func TestPolicyReloadSwap(t *testing.T) {
 		t.Fatalf("status after disable = %d", rec.Code)
 	}
 }
+
+// TestSignHybridClientKey checks that the post-quantum hybrid key type is
+// opt-in: denied unless the policy lists it.
+func TestSignHybridClientKey(t *testing.T) {
+	key, err := ssh.GenerateCompositeKey(ssh.KeyAlgoMLDSA44Ed25519)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub, err := ssh.NewPublicKey(key.Public())
+	if err != nil {
+		t.Fatal(err)
+	}
+	line := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(pub)))
+
+	srv, _ := newTestServer(t, testPolicy, goodIdentity())
+	if rec := doSign(t, srv, "good", line); rec.Code == http.StatusOK {
+		t.Error("hybrid key must be denied unless the policy allows it")
+	}
+
+	allowed := "defaults:\n  allowed_public_key_types: [\"ssh-mldsa44-ed25519\"]\n"
+	srv, _ = newTestServer(t, strings.Replace(testPolicy, "rules:\n", allowed+"rules:\n", 1), goodIdentity())
+	rec := doSign(t, srv, "good", line)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	parsed, _, _, _, err := ssh.ParseAuthorizedKey(rec.Body.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := parsed.Type(); got != ssh.CertAlgoMLDSA44Ed25519 {
+		t.Errorf("certificate type = %q", got)
+	}
+}

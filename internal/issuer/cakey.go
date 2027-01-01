@@ -73,7 +73,7 @@ func LoadCAKey(flagPath string, skipPermCheck bool) (Signer, error) {
 	signer, err := ssh.ParsePrivateKey(pem)
 	// Best-effort scrub: zero the PEM buffer as soon as parsing is done so
 	// the raw key material does not linger in the heap until the GC reuses
-	// it. The parsed ed25519 seed necessarily lives on inside the signer,
+	// it. The parsed private key necessarily lives on inside the signer,
 	// and the OIDC_SSH_CA_KEY copy held by the process environment cannot
 	// be scrubbed portably; this only narrows the window in which a heap
 	// dump, core file, or swap contains the PEM alongside the parsed key.
@@ -83,8 +83,12 @@ func LoadCAKey(flagPath string, skipPermCheck bool) (Signer, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parse CA key from %s: %w", sources[0].name, err)
 	}
-	if signer.PublicKey().Type() != ssh.KeyAlgoED25519 {
-		return nil, fmt.Errorf("CA key from %s has type %s: only ed25519 is supported", sources[0].name, signer.PublicKey().Type())
+	switch keyType := signer.PublicKey().Type(); keyType {
+	case ssh.KeyAlgoED25519, ssh.KeyAlgoMLDSA44Ed25519:
+		// ok
+	default:
+		return nil, fmt.Errorf("CA key from %s has type %s: only %s and %s are supported",
+			sources[0].name, keyType, ssh.KeyAlgoED25519, ssh.KeyAlgoMLDSA44Ed25519)
 	}
 	return NewMemorySigner(signer), nil
 }
