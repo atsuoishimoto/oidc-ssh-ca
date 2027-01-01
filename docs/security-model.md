@@ -283,6 +283,30 @@ applied as a boundary *between* servers. Combined with the previous section, the
 two controls layer cleanly: principals decide which servers a certificate can
 reach, and `force_command` decides what it may do once it gets there.
 
+## Post-quantum considerations
+
+NIST [deprecated Ed25519](https://csrc.nist.gov/News/2026/accelerating-cryptographic-algorithm-transition)
+on December 30, 2026 and disallows generating signatures with it after
+December 31, 2027. RSA is deprecated after 2028 and planned to be
+disallowed after 2032. What that means for each signature in the chain:
+
+- **CA key** — the priority. It is long-lived, and a forged CA signature
+  opens every server; short certificate lifetimes do not help. Move it to
+  the `ssh-mldsa44-ed25519` hybrid as described in
+  [Operations](operations.md#migrating-to-a-post-quantum-ca-key).
+- **Client keys** — ephemeral, so an attacker has only minutes to break
+  one. The hybrid type is supported but less urgent.
+- **OIDC tokens** — GitHub Actions signs them with RS256 only, and the CA
+  accepts nothing else. An attacker able to break GitHub's RSA key could
+  forge a token and obtain a certificate, whatever the CA key type. A
+  hybrid CA key therefore does not make the whole flow
+  quantum-resistant; that has to wait for the identity provider.
+- **TLS in front of `/sign`** — it protects the bearer token in transit.
+  Prefer a proxy that offers a hybrid key exchange (`X25519MLKEM768`).
+
+The SSH format of the hybrid algorithm is still an IETF draft, which is
+why ed25519 remains the default here.
+
 ## When this is worth it
 
 `oidc-ssh-ca` pays off as the following become true; if few of them hold,

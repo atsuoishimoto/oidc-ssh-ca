@@ -104,7 +104,7 @@ gha-prod-deploy
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `oidc_ssh_ca_public_key` | — (required) | CA public key in OpenSSH format (`ssh-ed25519 AAAA...`) |
+| `oidc_ssh_ca_public_key` | — (required) | CA public key(s) in OpenSSH format, one per line (`ssh-ed25519 AAAA...` or `ssh-mldsa44-ed25519 AAAA...`) |
 | `oidc_ssh_ca_users` | — (required) | List of `{user, principals}` mappings; each may add optional booleans `create` (create the account) and `sudo` (grant NOPASSWD sudo), both default `false` |
 | `oidc_ssh_ca_public_key_path` | `/etc/ssh/oidc-ssh-ca.pub` | Where the CA key is installed |
 | `oidc_ssh_ca_principals_dir` | `/etc/ssh/auth_principals` | Directory for per-user principals files |
@@ -139,4 +139,6 @@ gha-prod-deploy
   `TrustedUserCAKeys` may list several keys, so set
   `oidc_ssh_ca_public_key` to both public keys (one per line) during
   the transition, then rerun with only the new key once the old
-  certificates have expired.
+  certificates have expired. When
+  [moving to a post-quantum CA key](operations.md#migrating-to-a-post-quantum-ca-key),
+  keep the ed25519 key on the first line.

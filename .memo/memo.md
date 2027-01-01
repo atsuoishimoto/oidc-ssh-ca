@@ -562,7 +562,7 @@ principal はリクエスト body から受け取りません。必ず policy �
 初期版では以下をデフォルトにします。
 
 ```text
-公開鍵は ssh-ed25519 のみ許可
+公開鍵は既定で ssh-ed25519 のみ許可 (ssh-mldsa44-ed25519 は policy で明示した場合のみ)
 証明書 TTL に上限を設ける
 複数 rule にマッチしたら deny
 rule にマッチしなければ deny
@@ -640,7 +640,7 @@ CA 側では、クライアントから渡された public key を信用しま�
 単一行である
 ssh.ParseAuthorizedKey でパースできる
 key type が allowlist に含まれる
-初期版では ssh-ed25519 のみ許可
+ssh-ed25519 と ssh-mldsa44-ed25519 のみ対応 (既定は ssh-ed25519 のみ)
 証明書キー (*-cert-v01@openssh.com) を拒否
 ```
 
@@ -730,7 +730,7 @@ ssh-keygen -t ed25519 -N "" -f ca_key -C "oidc-ssh-ca"
 ```
 
 ```text
-ed25519 のみ (MVP)
+ed25519 または ssh-mldsa44-ed25519 (耐量子ハイブリッド)
 パスフレーズなしを前提とする
   (サーバ起動時に対話できないため。保護はファイル権限と
    secret store 側で行うことを docs/security.md に明記)

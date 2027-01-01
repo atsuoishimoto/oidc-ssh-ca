@@ -3,11 +3,15 @@
   ansible.builtin.assert:
     that:
       - oidc_ssh_ca_public_key | trim | length > 0
-      - oidc_ssh_ca_public_key | trim is match('^ssh-ed25519 ')
+      - >-
+        oidc_ssh_ca_public_key.splitlines()
+        | reject('match', '^\s*(#.*)?$')
+        | reject('match', '^(ssh-ed25519|ssh-mldsa44-ed25519) ')
+        | list | length == 0
       - oidc_ssh_ca_users | length > 0
     fail_msg: >-
-      oidc_ssh_ca_public_key must be an ssh-ed25519 public key
-      (oidc-ssh-ca print-ca-pub) and oidc_ssh_ca_users must list at
+      oidc_ssh_ca_public_key must contain only ssh-ed25519 or
+      ssh-mldsa44-ed25519 public keys (oidc-ssh-ca print-ca-pub) and oidc_ssh_ca_users must list at
       least one user.
 
 - name: Validate user entries

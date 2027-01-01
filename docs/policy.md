@@ -95,10 +95,16 @@ no revocation list to manage.
 ### `defaults.allowed_public_key_types`
 
 Optional, list of strings, default `["ssh-ed25519"]`. The client public
-key types the CA accepts in `/sign` requests. `ssh-ed25519` is the only
-type this version supports — listing anything else is a validation error.
-Certificate keys (`*-cert-v01@openssh.com`) are always rejected: the CA
-signs raw public keys, never other certificates.
+key types the CA accepts in `/sign` requests. Supported types — listing
+anything else is a validation error:
+
+- `ssh-ed25519`
+- `ssh-mldsa44-ed25519` — post-quantum hybrid of ML-DSA-44 and Ed25519.
+  The caller and the target server both need a recent OpenSSH; see
+  [Migrating to a post-quantum CA key](operations.md#migrating-to-a-post-quantum-ca-key).
+
+This setting is independent of the CA key's own type. Certificate keys are
+always rejected: the CA signs raw public keys, never other certificates.
 
 ### `defaults.valid_for_seconds`
 

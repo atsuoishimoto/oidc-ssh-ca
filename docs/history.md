@@ -1,5 +1,22 @@
 # Release history
 
+## Unreleased
+
+### Added
+
+- **Post-quantum hybrid keys.** The CA key and client keys may now be
+  `ssh-mldsa44-ed25519` (ML-DSA-44 + Ed25519). Client keys of this type
+  are accepted only when listed in `defaults.allowed_public_key_types`;
+  defaults are unchanged. Both SSH ends need a recent OpenSSH; see
+  [Migrating to a post-quantum CA key](operations.md#migrating-to-a-post-quantum-ca-key).
+
+### Changed
+
+- Building from source now requires Go 1.27. `golang.org/x/crypto` is
+  updated to 0.62.0.
+- The Ansible role checks every line of `oidc_ssh_ca_public_key` instead
+  of only the first.
+
 ## 0.4.0 (2026-06-23)
 
 ### Added

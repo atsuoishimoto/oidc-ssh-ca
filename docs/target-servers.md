@@ -152,6 +152,19 @@ public keys during the transition, then drop the old one once its
 certificates have expired. The full procedure is in
 [Operations → CA key rotation](operations.md#ca-key-rotation).
 
+## Post-quantum readiness
+
+Trusting a post-quantum hybrid CA key (`ssh-mldsa44-ed25519`) requires
+OpenSSH 10.6p2 or later on the target server. Older versions also stop
+reading `TrustedUserCAKeys` at a hybrid key, so never place one above an
+ed25519 key; see
+[Migrating to a post-quantum CA key](operations.md#migrating-to-a-post-quantum-ca-key).
+
+Independently of the CA key, the SSH session itself should use a hybrid
+key exchange so that recorded traffic cannot be decrypted later. OpenSSH
+10.0 and later prefer `mlkem768x25519-sha256` by default; if you set
+`KexAlgorithms` yourself, keep it first.
+
 ## Doing this across many servers
 
 Repeating these steps by hand does not scale and is easy to get subtly
