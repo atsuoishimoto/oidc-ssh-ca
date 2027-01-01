@@ -109,6 +109,9 @@ jobs:
       - name: Set up a target sshd that trusts only the CA
         run: |
           sudo useradd -m -s /bin/bash "${DEPLOY_USER}"
+          # useradd locks the password, and sshd refuses locked accounts
+          # when UsePAM is off. "*" means no password, but not locked.
+          sudo usermod -p '*' "${DEPLOY_USER}"
 
           # CA public key as the trusted user CA.
           ./oidc-ssh-ca print-ca-pub --ca-key-file ca_key \
@@ -181,3 +184,205 @@ jobs:
         run: |
           [ -f ca.pid ] && kill "$(cat ca.pid)" || true
           [ -f sshd_selftest.pid ] && sudo kill "$(cat sshd_selftest.pid)" || true
+
+  # Post-quantum hybrid keys (ssh-mldsa44-ed25519) need a newer OpenSSH
+  # than the runner image ships, so this job builds one into /opt without
+  # touching the system installation. The logins between new endpoints
+  # must succeed; the logins that involve the stock OpenSSH are
+  # compatibility probes whose outcome is only reported.
+  pq-hybrid:
+    runs-on: ubuntu-latest
+
+    env:
+      OPENSSH_VERSION: "10.7p1"
+      # From https://www.openssh.org/releasenotes.html (base64 there).
+      OPENSSH_SHA256: "16f91007ae0b9730bafaa2d5f2ecf085e03e815d2c4283c325b4bfbb20d12460"
+      NEW: /opt/openssh-selftest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Build the binary
+        run: go build -o oidc-ssh-ca ./cmd/oidc-ssh-ca
+
+      - name: Report the stock OpenSSH
+        run: |
+          {
+            echo "### Stock OpenSSH on the runner"
+            echo '```'
+            ssh -V 2>&1
+            echo "ML-DSA key types: $(ssh -Q key | grep -i mldsa | xargs || true)"
+            echo "ML-DSA CA signatures: $(ssh -Q sig | grep -i mldsa | xargs || true)"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Build a current OpenSSH
+        run: |
+          curl -sSf -o openssh.tar.gz \
+            "https://cdn.openbsd.org/pub/OpenBSD/OpenSSH/portable/openssh-${OPENSSH_VERSION}.tar.gz"
+          echo "${OPENSSH_SHA256}  openssh.tar.gz" | sha256sum -c
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq zlib1g-dev libssl-dev >/dev/null
+          mkdir openssh-src
+          tar xzf openssh.tar.gz -C openssh-src --strip-components=1
+          cd openssh-src
+          ./configure --prefix="$NEW" --with-privsep-path="$NEW/empty" >/dev/null
+          make -j"$(nproc)" >/dev/null
+          sudo make install-nokeys >/dev/null
+          "$NEW/bin/ssh" -V
+
+      - name: Generate keys and policy
+        run: |
+          for t in ed25519 mldsa44-ed25519; do
+            "$NEW/bin/ssh-keygen" -q -t "$t" -N "" -f "ca_$t"
+            "$NEW/bin/ssh-keygen" -q -t "$t" -N "" -f "client_$t"
+          done
+          "$NEW/bin/ssh-keygen" -q -t ed25519 -N "" -f host_key
+
+          cat > policy.yaml <<'EOF'
+          version: 1
+          defaults:
+            allowed_public_key_types:
+              - "ssh-ed25519"
+              - "ssh-mldsa44-ed25519"
+          rules:
+            - name: "in-runner-selftest"
+              match:
+                jwt:
+                  issuer: "https://token.actions.githubusercontent.com"
+                  audience: "ssh-ca-selftest"
+                  claims_exact:
+                    repository: "__REPO__"
+              certificate:
+                principals: ["gha-selftest"]
+                valid_for_seconds: 600
+                key_id_template: "gha:${repository}:${run_id}:${run_attempt}"
+          EOF
+          sed -i "s|__REPO__|${GITHUB_REPOSITORY}|" policy.yaml
+          ./oidc-ssh-ca check-config policy.yaml
+
+      - name: Issue a certificate for every CA/client combination
+        run: |
+          curl -sSf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=${AUDIENCE}" \
+            | jq -r .value > oidc.jwt
+
+          for ca in ed25519 mldsa44-ed25519; do
+            ./oidc-ssh-ca serve --config policy.yaml --ca-key-file "ca_$ca" \
+              --listen "127.0.0.1:${CA_PORT}" &
+            pid=$!
+            curl -s -o /dev/null --retry 30 --retry-delay 1 --retry-connrefused \
+              "http://127.0.0.1:${CA_PORT}/sign"
+            for client in ed25519 mldsa44-ed25519; do
+              jq -n --arg public_key "$(cat "client_$client.pub")" \
+                '{ public_key: $public_key }' > request.json
+              curl -sSf "http://127.0.0.1:${CA_PORT}/sign" \
+                -H "Authorization: Bearer $(cat oidc.jwt)" \
+                -H "Content-Type: application/json" \
+                --data @request.json -o "cert_${ca}_${client}.pub"
+              "$NEW/bin/ssh-keygen" -L -f "cert_${ca}_${client}.pub" | head -5
+            done
+            kill "$pid"
+            wait "$pid" || true
+          done
+
+      - name: Start a current and a stock sshd
+        run: |
+          sudo useradd -m -s /bin/bash "${DEPLOY_USER}"
+          # useradd locks the password, and sshd refuses locked accounts
+          # when UsePAM is off. "*" means no password, but not locked.
+          sudo usermod -p '*' "${DEPLOY_USER}"
+          sudo mkdir -p /etc/ssh/auth_principals /run/sshd
+          echo "${PRINCIPAL}" \
+            | sudo tee "/etc/ssh/auth_principals/${DEPLOY_USER}" >/dev/null
+
+          # A current sshd trusting both CAs, and stock ones trusting the
+          # old CA alone or both in either order: an sshd that cannot
+          # parse the hybrid key stops reading the file at that line.
+          for ca in ed25519 mldsa44-ed25519; do
+            ./oidc-ssh-ca print-ca-pub --ca-key-file "ca_$ca" > "trust_$ca.pub"
+          done
+          cat trust_ed25519.pub trust_mldsa44-ed25519.pub > trust_old-first.pub
+          cat trust_mldsa44-ed25519.pub trust_ed25519.pub > trust_new-first.pub
+          sudo mkdir -p /etc/ssh/selftest-ca
+          sudo cp trust_*.pub /etc/ssh/selftest-ca/
+
+          start() { # name, sshd binary, port, trusted CA set
+            cat > "sshd_$1.conf" <<EOF
+          Port $3
+          ListenAddress 127.0.0.1
+          HostKey ${PWD}/host_key
+          PidFile ${PWD}/sshd_$1.pid
+          TrustedUserCAKeys /etc/ssh/selftest-ca/trust_$4.pub
+          AuthorizedPrincipalsFile /etc/ssh/auth_principals/%u
+          AuthenticationMethods publickey
+          PerSourcePenalties no
+          LogLevel DEBUG3
+          EOF
+            sudo "$2" -f "${PWD}/sshd_$1.conf" -E "${PWD}/sshd_$1.log"
+          }
+          start new "$NEW/sbin/sshd" 2222 new-first
+          start stock /usr/sbin/sshd 2223 ed25519
+          start stock-old-first /usr/sbin/sshd 2224 old-first
+          start stock-new-first /usr/sbin/sshd 2225 new-first
+
+      - name: Log in
+        run: |
+          failed=0
+          login() { # required|probe, client, server, CA type, client key type
+            local bin port result
+            case "$2" in new) bin="$NEW/bin/ssh" ;; stock) bin=/usr/bin/ssh ;; esac
+            case "$3" in new) port=2222 ;; stock) port=2223 ;;
+              stock-old-first) port=2224 ;; stock-new-first) port=2225 ;; esac
+            echo "::group::$*"
+            if timeout 30 "$bin" -v -F /dev/null -i "client_$5" \
+                -o CertificateFile="cert_$4_$5.pub" \
+                -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes \
+                -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+                -p "$port" "${DEPLOY_USER}@127.0.0.1" true </dev/null; then
+              result="ok"
+            else
+              result="FAILED"
+              if [ "$1" = required ]; then failed=1; fi
+            fi
+            echo "::endgroup::"
+            echo "| $1 | $2 | $3 | $4 | $5 | $result |" | tee -a "$GITHUB_STEP_SUMMARY"
+          }
+          {
+            echo "### Certificate logins"
+            echo "| kind | ssh | sshd | CA key | client key | result |"
+            echo "|---|---|---|---|---|---|"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          for ca in ed25519 mldsa44-ed25519; do
+            for client in ed25519 mldsa44-ed25519; do
+              login required new new "$ca" "$client"
+            done
+          done
+          login required stock new ed25519 ed25519
+          login required stock stock ed25519 ed25519
+          login probe stock stock-old-first ed25519 ed25519
+          login probe stock stock-new-first ed25519 ed25519
+          login probe stock new mldsa44-ed25519 ed25519
+          login probe new stock-old-first mldsa44-ed25519 ed25519
+          login probe new stock-old-first ed25519 mldsa44-ed25519
+          exit "$failed"
+
+      - name: Show sshd logs
+        if: always()
+        run: |
+          for f in sshd_*.log; do
+            echo "::group::$f"
+            sudo cat "$f"
+            echo "::endgroup::"
+          done
+
+      - name: Stop sshd
+        if: always()
+        run: |
+          for s in new stock stock-old-first stock-new-first; do
+            [ -f "sshd_$s.pid" ] && sudo kill "$(cat "sshd_$s.pid")" || true
+          done

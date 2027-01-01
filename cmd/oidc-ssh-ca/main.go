@@ -53,7 +53,8 @@ Usage:
   oidc-ssh-ca version            (also: --version, -v)
 
 The CA private key is configured by exactly one of:
-  --ca-key-file PATH        path to an OpenSSH ed25519 private key (0600)
+  --ca-key-file PATH        path to an OpenSSH CA private key (0600);
+                            ed25519 or mldsa44-ed25519
   OIDC_SSH_CA_KEY_FILE      same, via environment variable
   OIDC_SSH_CA_KEY           the private key itself, via environment variable
 `)

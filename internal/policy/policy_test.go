@@ -497,3 +497,13 @@ func TestExplainRuleOwnerRepository(t *testing.T) {
 		t.Fatalf("ok=%v why=%q", ok, why)
 	}
 }
+
+func TestHybridPublicKeyTypeAllowed(t *testing.T) {
+	p, err := Parse([]byte(strings.Replace(validPolicy, `- "ssh-ed25519"`, `- "ssh-mldsa44-ed25519"`, 1)))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if got := p.AllowedPublicKeyTypes(); len(got) != 1 || got[0] != "ssh-mldsa44-ed25519" {
+		t.Errorf("AllowedPublicKeyTypes = %v", got)
+	}
+}

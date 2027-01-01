@@ -22,7 +22,8 @@ const (
 
 // supportedKeyTypes lists the public key types this build can accept.
 var supportedKeyTypes = map[string]bool{
-	"ssh-ed25519": true,
+	"ssh-ed25519":         true,
+	"ssh-mldsa44-ed25519": true, // post-quantum hybrid (ML-DSA-44 + Ed25519)
 }
 
 // Policy is the root of policy.yaml.
@@ -263,7 +264,7 @@ func (p *Policy) Validate() error {
 	}
 	for _, kt := range p.AllowedPublicKeyTypes() {
 		if !supportedKeyTypes[kt] {
-			return fmt.Errorf("policy: unsupported public key type %q (supported: ssh-ed25519)", kt)
+			return fmt.Errorf("policy: unsupported public key type %q (supported: ssh-ed25519, ssh-mldsa44-ed25519)", kt)
 		}
 	}
 	// Validate the defaults block itself, so an invalid default is rejected

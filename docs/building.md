@@ -5,7 +5,7 @@ dependencies. Building it needs only the Go toolchain.
 
 ## Prerequisites
 
-- Go 1.22 or newer (the module targets `go 1.22.2`).
+- Go 1.27 or newer (the module targets `go 1.27.0`).
 
 ## Build the binary
 

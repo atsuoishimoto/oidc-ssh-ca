@@ -19,9 +19,9 @@ Content-Type: application/json
 ```
 
 - The body carries **only** the public key (OpenSSH `authorized_keys`
-  format, `ssh-ed25519` only; certificate keys are rejected). Principals,
-  TTL, extensions, and the key ID are decided by the policy — there is no
-  way to request them.
+  format, of a type listed in the policy's `allowed_public_key_types`;
+  certificate keys are rejected). Principals, TTL, extensions, and the key
+  ID are decided by the policy — there is no way to request them.
 - The bearer token is the caller's identity. For GitHub Actions this is
   the workflow's OIDC token, requested with the audience your policy
   expects.
@@ -35,6 +35,10 @@ certificate, ready to be written to `<key>-cert.pub`:
 ```text
 ssh-ed25519-cert-v01@openssh.com AAAA...
 ```
+
+For an `ssh-mldsa44-ed25519` client key the type is
+`ssh-mldsa44-ed25519-cert`, and the line grows to about 7 KB with a hybrid
+CA key.
 
 ### Error responses
 

@@ -7,7 +7,7 @@ connects with a short-lived certificate.
 ## 0. Build the binary
 
 The steps below use the `oidc-ssh-ca` command, so build it first. It is a
-single static Go binary; the toolchain (1.22 or newer) is the only
+single static Go binary; the toolchain (1.27 or newer) is the only
 prerequisite:
 
 ```bash
@@ -30,8 +30,10 @@ ssh-keygen -t ed25519 -N "" -f ca_key -C "oidc-ssh-ca"
 chmod 0600 ca_key
 ```
 
-Only ed25519 keys are supported. The key file must be `0600` or stricter,
-or the server refuses to start.
+The key file must be `0600` or stricter, or the server refuses to start.
+Besides ed25519, the CA supports a post-quantum hybrid key type that needs
+a recent OpenSSH on both ends; see
+[Migrating to a post-quantum CA key](operations.md#migrating-to-a-post-quantum-ca-key).
 
 ## 2. Write the policy
 

@@ -85,5 +85,6 @@ The CA private key is configured by **exactly one** of:
 
 Zero or multiple configured sources is a startup error — the server never
 guesses which key you meant. Key files must be `0600` or stricter. Only
-ed25519 keys are accepted. The key is parsed in memory and the raw PEM is
+ed25519 and `ssh-mldsa44-ed25519` (post-quantum hybrid) keys are accepted.
+The key is parsed in memory and the raw PEM is
 not retained; logs only ever contain the public key fingerprint.

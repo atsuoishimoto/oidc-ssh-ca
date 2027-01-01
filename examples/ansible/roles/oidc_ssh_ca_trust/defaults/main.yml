@@ -1,5 +1,8 @@
 ---
-# The CA public key in OpenSSH format ("ssh-ed25519 AAAA... comment").
+# The CA public key in OpenSSH format ("ssh-ed25519 AAAA... comment" or
+# "ssh-mldsa44-ed25519 AAAA... comment"), one per line. During a migration
+# keep the ed25519 key first: an sshd that does not know the hybrid type
+# stops reading at that line.
 # Export it with `oidc-ssh-ca print-ca-pub`. Required.
 oidc_ssh_ca_public_key: ""
 

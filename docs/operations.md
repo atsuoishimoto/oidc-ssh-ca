@@ -72,3 +72,47 @@ To stop all issuance immediately:
 2. Swap the key on the CA and restart.
 3. After the old certificates' TTL has passed, remove the old public key
    from the servers.
+
+## Migrating to a post-quantum CA key
+
+The CA accepts `ssh-mldsa44-ed25519` keys, a hybrid of ML-DSA-44 and
+Ed25519, next to plain ed25519. The CA key is the one to migrate first: it
+is long-lived, and whoever recovers it can mint certificates for every
+server that trusts it, however short each certificate lives.
+
+The move is a CA key rotation with one extra precondition: **every SSH
+client and server that touches these certificates must understand the
+hybrid algorithm.** A certificate embeds the CA public key, so an older
+`ssh` cannot load a certificate signed by a hybrid CA even when the client
+key itself is ed25519.
+
+| Where | Needs |
+|---|---|
+| Target servers (`sshd`) | OpenSSH 10.6p2 or later |
+| Callers (`ssh`, e.g. the CI runner) | OpenSSH 10.6 or later |
+| Generating the key (`ssh-keygen`) | OpenSSH 10.6 or later |
+
+Check with `ssh -V`; `ssh -Q key` must list `ssh-mldsa44-ed25519`. As of
+January 2027 the GitHub-hosted `ubuntu-latest` image ships OpenSSH 10.2,
+which does not qualify, so workflows there have to install a newer `ssh`
+first or stay on an ed25519 CA.
+
+1. Upgrade OpenSSH on all target servers and callers.
+2. Generate the new key: `ssh-keygen -t mldsa44-ed25519 -N "" -f ca_key_pq`.
+3. Append its public key **after** the ed25519 line in `TrustedUserCAKeys`.
+4. Swap the key on the CA, restart, and confirm that a deploy logs in.
+5. After the old certificates' TTL has passed, **remove the ed25519 CA
+   key** from the servers. Until then a forged ed25519 signature is still
+   accepted, and the migration has gained nothing.
+
+```{warning}
+The order in step 3 matters. An `sshd` that does not know the hybrid
+algorithm stops reading `TrustedUserCAKeys` at that line, so a hybrid key
+placed *above* the ed25519 one makes a server you forgot to upgrade reject
+every certificate, including the ed25519-signed ones.
+```
+
+Client keys are separate and less urgent, since they live for a single
+run: add `ssh-mldsa44-ed25519` to
+[`defaults.allowed_public_key_types`](policy.md#defaultsallowed_public_key_types)
+and generate them with `ssh-keygen -t mldsa44-ed25519`.

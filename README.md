@@ -55,7 +55,7 @@ It is short-lived and restricted to the command encoded in the certificate.
 ## Building from source
 
 `oidc-ssh-ca` is a single static Go binary with no cgo and no runtime
-dependencies; building it needs only the Go toolchain (1.22 or newer):
+dependencies; building it needs only the Go toolchain (1.27 or newer):
 
 ```bash
 go build -o oidc-ssh-ca ./cmd/oidc-ssh-ca   # build the binary
@@ -109,8 +109,8 @@ make -C docs html    # docs/_build/html/index.html
 
 MVP plus AWS Lambda support (via the Lambda Web Adapter). GitHub Actions
 OIDC (RS256) is the
-supported identity source; only `ssh-ed25519` keys are accepted for both
-the CA and client keys. An Ansible role for target servers is included
+supported identity source; `ssh-ed25519` (default) and the post-quantum
+hybrid `ssh-mldsa44-ed25519` are accepted for both the CA and client keys. An Ansible role for target servers is included
 ([`examples/ansible/`](examples/ansible/)). AWS IAM identity matching and Terraform modules
 are planned — see `.memo/memo.md` for the full design document.
 
