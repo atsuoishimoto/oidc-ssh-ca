@@ -303,23 +303,27 @@ jobs:
           for ca in mldsa44-ed25519 ed25519; do
             ./oidc-ssh-ca print-ca-pub --ca-key-file "ca_$ca"
           done | sudo tee /etc/ssh/oidc-ssh-ca-selftest.pub >/dev/null
+          ./oidc-ssh-ca print-ca-pub --ca-key-file ca_ed25519 \
+            | sudo tee /etc/ssh/oidc-ssh-ca-selftest-ed25519.pub >/dev/null
 
-          start() { # name, sshd binary, port
+          start() { # name, sshd binary, port, trusted CA file
             cat > "sshd_$1.conf" <<EOF
           Port $3
           ListenAddress 127.0.0.1
           HostKey ${PWD}/host_key
           PidFile ${PWD}/sshd_$1.pid
-          TrustedUserCAKeys /etc/ssh/oidc-ssh-ca-selftest.pub
+          TrustedUserCAKeys $4
           AuthorizedPrincipalsFile /etc/ssh/auth_principals/%u
           AuthenticationMethods publickey
-          UsePAM no
-          LogLevel VERBOSE
+          PerSourcePenalties no
+          LogLevel DEBUG3
           EOF
             sudo "$2" -f "${PWD}/sshd_$1.conf" -E "${PWD}/sshd_$1.log"
           }
-          start new "$NEW/sbin/sshd" 2222
-          start stock /usr/sbin/sshd 2223
+          both=/etc/ssh/oidc-ssh-ca-selftest.pub
+          start new "$NEW/sbin/sshd" 2222 "$both"
+          start stock /usr/sbin/sshd 2223 "$both"
+          start stock-old-ca /usr/sbin/sshd 2224 /etc/ssh/oidc-ssh-ca-selftest-ed25519.pub
 
       - name: Log in
         run: |
@@ -327,7 +331,7 @@ jobs:
           login() { # required|probe, client, server, CA type, client key type
             local bin port result
             case "$2" in new) bin="$NEW/bin/ssh" ;; stock) bin=/usr/bin/ssh ;; esac
-            case "$3" in new) port=2222 ;; stock) port=2223 ;; esac
+            case "$3" in new) port=2222 ;; stock) port=2223 ;; stock-old-ca) port=2224 ;; esac
             echo "::group::$*"
             if timeout 30 "$bin" -v -F /dev/null -i "client_$5" \
                 -o CertificateFile="cert_$4_$5.pub" \
@@ -352,6 +356,7 @@ jobs:
               login required new new "$ca" "$client"
             done
           done
+          login probe stock stock-old-ca ed25519 ed25519
           login probe stock stock ed25519 ed25519
           login probe stock new mldsa44-ed25519 ed25519
           login probe new stock mldsa44-ed25519 ed25519
@@ -360,11 +365,13 @@ jobs:
 
       - name: Show sshd logs
         if: always()
-        run: sudo tail -n +1 sshd_new.log sshd_stock.log || true
+        run: |
+          sudo tail -n +1 sshd_new.log sshd_stock.log sshd_stock-old-ca.log || true
+          sudo journalctl -k --no-pager | grep -i apparmor | grep -i ssh || true
 
       - name: Stop sshd
         if: always()
         run: |
-          for s in new stock; do
+          for s in new stock stock-old-ca; do
             [ -f "sshd_$s.pid" ] && sudo kill "$(cat "sshd_$s.pid")" || true
           done
